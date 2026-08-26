@@ -6,11 +6,14 @@ services:
       POSTGRES_USER: vnd
       POSTGRES_PASSWORD: vnd
       POSTGRES_DB: vnd_portal
-    ports:
-      # Host port 5433, not 5432: this is meant to run alongside other local
-      # Postgres instances (e.g. corporate-portal's) on the same dev machine
-      # without a port clash. Change back to 5432:5432 for a dedicated host.
-      - "5433:5432"
+    # Not published to the host on purpose: `app`/`migrate`/`bootstrap-admin`
+    # reach it over the internal compose network as `postgres:5432` - a
+    # server deployment has no reason to expose Postgres publicly. Uncomment
+    # to debug locally with `psql`/a DB GUI (use a host port other than the
+    # standard 5432 if you also run Postgres natively or another compose
+    # project on this machine, e.g. corporate-portal's):
+    # ports:
+    #   - "5433:5432"
     volumes:
       - vnd_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -38,6 +41,28 @@ services:
       DATABASE_URL: "postgresql://vnd:vnd@postgres:5432/vnd_portal?schema=public"
     command: ["npx", "prisma", "migrate", "deploy"]
 
+  # One-off job: creates the very first ADMIN account (see
+  # prisma/bootstrap-admin.ts) if ADMIN_LDAP_UID is set. Every fresh
+  # LDAP-authenticated user otherwise starts at Role.NONE with nobody able
+  # to promote them - safe to leave running on every deploy, it no-ops once
+  # that account exists.
+  bootstrap-admin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+      args:
+        HTTP_PROXY: "${HTTP_PROXY:-}"
+        HTTPS_PROXY: "${HTTPS_PROXY:-}"
+        NO_PROXY: "${NO_PROXY:-}"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: "postgresql://vnd:vnd@postgres:5432/vnd_portal?schema=public"
+      ADMIN_LDAP_UID: "${ADMIN_LDAP_UID:-}"
+    command: ["npx", "tsx", "prisma/bootstrap-admin.ts"]
+
   app:
     build:
       context: .
@@ -50,7 +75,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      migrate:
+      bootstrap-admin:
         condition: service_completed_successfully
     environment:
       DATABASE_URL: "postgresql://vnd:vnd@postgres:5432/vnd_portal?schema=public"

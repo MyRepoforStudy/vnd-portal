@@ -30,15 +30,16 @@ npm run dev
 | `viewer.user` | VIEWER | любой |
 | `none.user` | NONE (без доступа) | любой |
 
-## Локальный запуск (Docker)
+## Развёртывание на сервере (Docker)
 
 ```bash
-docker compose up -d
-docker compose exec app npx prisma migrate deploy
-docker compose exec app npm run prisma:seed
+git clone https://github.com/MyRepoforStudy/vnd-portal.git
+cd vnd-portal
+cp .env.example .env   # заполнить NEXTAUTH_URL/NEXTAUTH_SECRET/LDAP_*/ADMIN_LDAP_UID
+docker compose up -d --build
 ```
 
-Приложение будет на `http://localhost:3000`, Postgres — на хостовом порту `5433` (не `5432`, чтобы не конфликтовать с другими локальными инстансами на этой же машине).
+Миграции и создание первого Admin-аккаунта (по `ADMIN_LDAP_UID`) применяются автоматически при каждом `docker compose up`, без ручных шагов — подробности, reverse proxy/TLS и резервное копирование см. в **[DEPLOY.md](DEPLOY.md)**.
 
 ## Подключение к реальному LDAP/AD
 
