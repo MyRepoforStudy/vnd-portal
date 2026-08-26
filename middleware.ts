@@ -3,16 +3,23 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 const PUBLIC_API_PATHS = ["/api/auth", "/api/health"];
-const NONE_ALLOWED_PATHS = ["/access-pending", "/api/access-requests"];
-const HR_ONLY_PAGE_PATTERNS = [
-  /^\/documents\/new$/,
-  /^\/documents\/[^/]+\/edit$/,
-  /^\/documents\/[^/]+\/versions\/new$/,
-  /^\/categories\/new$/,
-];
-const HR_ONLY_API_PREFIXES = ["/api/documents", "/api/categories"];
-const MUTATING_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 
+/**
+ * Authentication-only gate. Deliberately does NOT branch on role: `getToken()`
+ * reads the JWT as issued at sign-in, and this app's `session` callback
+ * (lib/auth.ts) re-reads the role from the DB on every request specifically
+ * so a role change/revocation by an Admin takes effect immediately - but
+ * that fresher role never gets written back into the request's JWT/cookie
+ * mid-session (App Router Server Components can't rotate cookies on read).
+ * A role check here would therefore see a stale role that can *disagree*
+ * with the DB-fresh check every page/API route already does via
+ * requireRole()/getServerSession() (lib/rbac.ts) - which is exactly how an
+ * earlier version of this file produced a redirect loop: middleware saw a
+ * stale NONE and bounced to /access-pending, whose layout saw the fresh,
+ * already-promoted role and bounced back to "/", forever. Role authority
+ * lives *only* in the DB-fresh checks now; this file only ever answers
+ * "is there a valid session at all".
+ */
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -21,10 +28,9 @@ export async function middleware(request: NextRequest) {
   }
 
   const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
-  const isApiRoute = pathname.startsWith("/api");
 
   if (!token) {
-    if (isApiRoute) {
+    if (pathname.startsWith("/api")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const loginUrl = new URL("/login", request.url);
@@ -32,54 +38,14 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  const role = token.role;
-
-  // NONE-role users (the default for every freshly-provisioned LDAP account)
-  // can only ever reach /access-pending - everything else bounces back
-  // there, with zero document/category data exposed in the redirect. This
-  // is a UX/best-effort gate: the role here is the JWT's snapshot from
-  // sign-in, not a live DB read (Prisma can't run on the Edge runtime
-  // middleware uses). The authoritative, always-fresh check happens
-  // server-side via requireRole()/getServerSession() in every page and API
-  // route - see lib/rbac.ts.
-  if (role === "NONE" && !NONE_ALLOWED_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
-    if (isApiRoute) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    return NextResponse.redirect(new URL("/access-pending", request.url));
-  }
-  if (role !== "NONE" && pathname.startsWith("/access-pending")) {
-    return NextResponse.redirect(new URL("/", request.url));
-  }
-
-  const isAdminArea = pathname.startsWith("/admin") || pathname.startsWith("/api/admin");
-  if (isAdminArea && role !== "ADMIN") {
-    if (isApiRoute) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    return NextResponse.redirect(new URL("/", request.url));
-  }
-
-  const isHrOnlyPage = HR_ONLY_PAGE_PATTERNS.some((re) => re.test(pathname));
-  const isHrOnlyMutation =
-    isApiRoute &&
-    MUTATING_METHODS.has(request.method) &&
-    HR_ONLY_API_PREFIXES.some((p) => pathname.startsWith(p));
-  if ((isHrOnlyPage || isHrOnlyMutation) && role !== "HR" && role !== "ADMIN") {
-    if (isApiRoute) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    return NextResponse.redirect(new URL("/", request.url));
-  }
-
   return NextResponse.next();
 }
 
 export const config = {
   // Explicit allowlist of routes that actually need auth, instead of trying
-  // to exclude every static-asset pattern from a catch-all matcher - the
-  // same approach corporate-portal uses. Anything not listed here (favicon,
-  // logo.svg, _next/*, etc.) is never seen by this middleware.
+  // to exclude every static-asset pattern from a catch-all matcher. Anything
+  // not listed here (favicon, logo.svg, _next/*, etc.) is never seen by this
+  // middleware and Next.js serves it normally.
   matcher: [
     "/",
     "/documents/:path*",
