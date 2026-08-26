@@ -1,0 +1,210 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// NONE is the default for every newly-provisioned (LDAP-authenticated) user
+// and grants zero access - see lib/rbac.ts. LDAP only proves identity, never
+// authorization; role is always assigned locally by an Admin.
+enum Role {
+  NONE
+  VIEWER
+  HR
+  ADMIN
+}
+
+enum DocumentStatus {
+  DRAFT
+  ON_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum GranteeType {
+  USER
+  DEPARTMENT
+}
+
+enum AccessRequestType {
+  ROLE_GRANT
+  DOCUMENT_ACCESS
+}
+
+enum AccessRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AuditAction {
+  LOGIN
+  LOGOUT
+  VIEW_DOCUMENT
+  DOWNLOAD_DOCUMENT
+  CREATE_DOCUMENT
+  UPDATE_DOCUMENT
+  CREATE_VERSION
+  SUBMIT_VERSION
+  PUBLISH_VERSION
+  REJECT_VERSION
+  ARCHIVE_VERSION
+  CREATE_CATEGORY
+  UPDATE_CATEGORY
+  ROLE_CHANGE
+  ACCESS_REQUEST_CREATED
+  ACCESS_REQUEST_APPROVED
+  ACCESS_REQUEST_REJECTED
+}
+
+// No password field at all: LDAP (mock in dev via AUTH_DEV_MODE, real via
+// ldapts) is the sole credential source, so there is nothing to hash locally.
+model User {
+  id          String    @id @default(cuid())
+  ldapUid     String    @unique
+  email       String    @unique
+  fullName    String
+  department  String?
+  role        Role      @default(NONE)
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  authoredVersions      DocumentVersion[] @relation("VersionAuthor")
+  publishedVersions     DocumentVersion[] @relation("VersionPublisher")
+  createdDocuments      Document[]        @relation("DocumentCreator")
+  accessRequestsMade    AccessRequest[]   @relation("Requester")
+  accessRequestsDecided AccessRequest[]   @relation("Decider")
+  documentAccessGrants  DocumentAccess[]
+  favorites             Favorite[]
+  auditLogs             AuditLog[]        @relation("Actor")
+
+  @@index([role])
+}
+
+model Category {
+  id       String     @id @default(cuid())
+  name     String
+  slug     String     @unique
+  parentId String?
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  order    Int        @default(0)
+
+  documents Document[]
+
+  @@index([parentId])
+}
+
+model Document {
+  id             String    @id @default(cuid())
+  documentNumber String?
+  // Denormalized from the current PUBLISHED version so list views never need
+  // to join through DocumentVersion just to render a title.
+  title          String
+  searchText     String    @default("") @db.Text
+  categoryId     String
+  category       Category  @relation(fields: [categoryId], references: [id])
+  isRestricted   Boolean   @default(false)
+  createdById    String
+  createdBy      User      @relation("DocumentCreator", fields: [createdById], references: [id])
+  archivedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  versions       DocumentVersion[]
+  access         DocumentAccess[]
+  favorites      Favorite[]
+  accessRequests AccessRequest[]
+
+  @@index([categoryId])
+  @@index([isRestricted])
+}
+
+model DocumentVersion {
+  id            String         @id @default(cuid())
+  documentId    String
+  document      Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  versionNumber Int
+  status        DocumentStatus @default(DRAFT)
+  title         String
+  summary       String?
+  fileName      String
+  filePath      String
+  fileSize      Int
+  mimeType      String
+  authorId      String
+  author        User           @relation("VersionAuthor", fields: [authorId], references: [id])
+  publishedById String?
+  publishedBy   User?          @relation("VersionPublisher", fields: [publishedById], references: [id])
+  submittedAt   DateTime?
+  publishedAt   DateTime?
+  archivedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([documentId, versionNumber])
+  @@index([documentId, status])
+}
+
+model DocumentAccess {
+  id          String      @id @default(cuid())
+  documentId  String
+  document    Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  granteeType GranteeType
+  userId      String?
+  user        User?       @relation(fields: [userId], references: [id])
+  department  String?
+  createdAt   DateTime    @default(now())
+
+  @@index([documentId])
+  @@index([userId])
+}
+
+model AccessRequest {
+  id            String              @id @default(cuid())
+  type          AccessRequestType
+  requesterId   String
+  requester     User                @relation("Requester", fields: [requesterId], references: [id])
+  documentId    String?
+  document      Document?           @relation(fields: [documentId], references: [id])
+  requestedRole Role?
+  message       String?
+  status        AccessRequestStatus @default(PENDING)
+  decidedById   String?
+  decidedBy     User?               @relation("Decider", fields: [decidedById], references: [id])
+  decisionNote  String?
+  createdAt     DateTime            @default(now())
+  decidedAt     DateTime?
+
+  @@index([status])
+  @@index([requesterId])
+}
+
+model Favorite {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, documentId])
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  actorId    String
+  actor      User        @relation("Actor", fields: [actorId], references: [id])
+  action     AuditAction
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime    @default(now())
+
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+}
