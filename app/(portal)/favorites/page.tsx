@@ -1,10 +1,11 @@
+import { cookies } from "next/headers";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isHrPlus, listVersionsArg, visibilityWhere } from "@/lib/documents";
-import { DocumentCard } from "@/components/documents/document-card";
+import { isHrPlus, listInclude, parseView, VIEW_COOKIE, visibilityWhere } from "@/lib/documents";
+import { DocumentList } from "@/components/documents/document-list";
 
-export default async function FavoritesPage() {
+export default async function FavoritesPage({ searchParams }: { searchParams: { view?: string } }) {
   const session = await getServerSession(authOptions);
   const { id: userId, role } = session!.user;
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { department: true } });
@@ -12,30 +13,21 @@ export default async function FavoritesPage() {
   const favorites = await prisma.favorite.findMany({
     where: {
       userId,
-      document: { ...visibilityWhere(userId, role, user.department), archivedAt: null },
+      document: { AND: [visibilityWhere(userId, role, user.department), { archivedAt: null }] },
     },
-    include: {
-      document: {
-        include: { category: true, versions: listVersionsArg(role) },
-      },
-    },
+    include: { document: { include: listInclude(role) } },
     orderBy: { createdAt: "desc" },
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <h1 className="text-lg font-semibold text-gray-900">Избранное</h1>
-      {favorites.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-gray-200 p-6 text-center text-sm text-gray-400">
-          Вы ещё не добавили документы в избранное.
-        </p>
-      ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {favorites.map((f) => (
-            <DocumentCard key={f.id} doc={f.document} forHr={isHrPlus(role)} />
-          ))}
-        </div>
-      )}
+      <DocumentList
+        docs={favorites.map((f) => f.document)}
+        view={parseView(searchParams.view, cookies().get(VIEW_COOKIE)?.value)}
+        forHr={isHrPlus(role)}
+        emptyText="Вы ещё не добавили документы в избранное — это делается кнопкой «В избранное» на странице документа."
+      />
     </div>
   );
 }

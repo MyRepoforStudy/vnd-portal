@@ -76,6 +76,19 @@ export function endOfAppDay(value: string): Date | null {
   return start ? new Date(start.getTime() + DAY_MS - 1) : null;
 }
 
+/** 1536000 -> "1,5 МБ" */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`;
+  const units = ["КБ", "МБ", "ГБ"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value.toLocaleString("ru-RU", { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
+}
+
 /** Russian plural form: pluralRu(3, ["запись", "записи", "записей"]) -> "записи". */
 export function pluralRu(n: number, forms: [one: string, few: string, many: string]): string {
   const mod10 = n % 10;

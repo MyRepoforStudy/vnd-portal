@@ -25,7 +25,7 @@ export default async function LoginPage({
           <img src="/logo.svg" alt="BNK Commercial Bank" className="h-7 w-auto" />
           <ThemeToggle theme={theme} />
         </div>
-        <h1 className="mb-1 text-xl font-semibold text-gray-900">База ВНД</h1>
+        <h1 className="mb-1 text-xl font-semibold text-gray-900">База внутренних документов</h1>
         <p className="mb-6 text-sm text-gray-500">Внутренние нормативные документы банка</p>
         <LoginForm callbackUrl={searchParams.callbackUrl ?? "/"} />
       </div>

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ApiError } from "@/lib/rbac";
+import { EXTENSION_MIME } from "@/lib/file-types";
 
 // Deliberately outside public/ (unlike corporate-portal's news attachments):
 // Next serves public/ statically with no auth check at all, which would
@@ -14,15 +15,7 @@ const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
 // Matched by file extension rather than MIME type: browsers report
 // inconsistent/generic content-types (e.g. application/octet-stream) for
 // legacy Office formats, so extension is the reliable signal.
-const CONTENT_TYPES: Record<string, string> = {
-  pdf: "application/pdf",
-  doc: "application/msword",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  xls: "application/vnd.ms-excel",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  ppt: "application/vnd.ms-powerpoint",
-  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-};
+const CONTENT_TYPES = EXTENSION_MIME;
 
 export interface SavedFile {
   filePath: string;

@@ -1,10 +1,13 @@
+import type { Prisma } from "@prisma/client";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isHrPlus, listVersionsArg, reviewDueWhere, visibilityWhere } from "@/lib/documents";
-import { getTopCategories } from "@/lib/categories";
-import { DocumentCard } from "@/components/documents/document-card";
+import { isHrPlus, listInclude, reviewDueWhere, visibilityWhere } from "@/lib/documents";
+import { countDocumentsPerCategory, getAllCategories } from "@/lib/categories";
+import { formatDate, formatTimestampDate, pluralRu } from "@/lib/format";
 import { CategoryTile } from "@/components/documents/category-tile";
+import { DocumentMiniList } from "@/components/documents/document-mini-list";
+import { SearchHero } from "@/components/documents/search-hero";
 
 export default async function HomePage() {
   const session = await getServerSession(authOptions);
@@ -12,101 +15,129 @@ export default async function HomePage() {
   const hr = isHrPlus(role);
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { department: true } });
 
-  const where = visibilityWhere(userId, role, user.department);
-  const include = { category: true, versions: listVersionsArg(role) };
+  const visible: Prisma.DocumentWhereInput = {
+    AND: [visibilityWhere(userId, role, user.department), { archivedAt: null }],
+  };
+  // "Added"/"popular" are about the library as readers see it - published
+  // documents only, for HR/Admin too (their drafts live in the lists).
+  const published: Prisma.DocumentWhereInput = { AND: [visible, { versions: { some: { status: "PUBLISHED" } } }] };
+  const include = listInclude(role);
 
-  const [recentDocs, reviewDocs, categories, favoriteCount] = await Promise.all([
+  const [categories, recentlyAdded, popular, favorites, recentlyOpened, reviewDocs] = await Promise.all([
+    getAllCategories(),
     prisma.document.findMany({
-      where: { ...where, archivedAt: null },
+      where: published,
       include,
-      orderBy: { updatedAt: "desc" },
-      take: 8,
+      orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }],
+      take: 6,
+    }),
+    prisma.document.findMany({
+      where: { AND: [published, { views: { some: {} } }] },
+      include: { ...include, _count: { select: { views: true } } },
+      // Distinct people who opened it, not raw page loads.
+      orderBy: [{ views: { _count: "desc" } }, { publishedAt: "desc" }],
+      take: 6,
+    }),
+    prisma.favorite.findMany({
+      where: { userId, document: visible },
+      include: { document: { include } },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    }),
+    prisma.documentView.findMany({
+      where: { userId, document: visible },
+      include: { document: { include } },
+      orderBy: { lastViewedAt: "desc" },
+      take: 5,
     }),
     // Review deadlines are an HR/compliance concern - not shown to readers.
     hr
       ? prisma.document.findMany({
-          where: { ...reviewDueWhere(), archivedAt: null },
+          where: { AND: [visible, reviewDueWhere()] },
           include,
           orderBy: { reviewDueAt: "asc" },
-          take: 6,
+          take: 5,
         })
       : Promise.resolve([]),
-    getTopCategories(),
-    prisma.favorite.count({ where: { userId } }),
   ]);
 
-  const categoryCounts = await Promise.all(
-    categories.map((c) => prisma.document.count({ where: { ...where, categoryId: c.id, archivedAt: null } }))
-  );
+  const counts = await countDocumentsPerCategory(categories, visible);
+  const topCategories = categories.filter((c) => !c.parentId);
+  const readersOf = new Map(popular.map((d) => [d.id, d._count.views]));
 
   return (
     <div className="space-y-8">
-      <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-        <h1 className="text-lg font-semibold text-gray-900">Добро пожаловать, {session!.user.name}</h1>
+      <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+        <h1 className="text-xl font-semibold text-gray-900">База внутренних документов</h1>
         <p className="mt-1 text-sm text-gray-500">
-          База внутренних нормативных документов банка — положения, регламенты, инструкции и порядки.
+          Положения, регламенты, инструкции, формы и другие внутренние документы банка
         </p>
-      </div>
-
-      {categories.length > 0 && (
-        <section>
-          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-400">Категории</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {categories.map((c, i) => (
-              <CategoryTile key={c.id} name={c.name} slug={c.slug} count={categoryCounts[i]} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {reviewDocs.length > 0 && (
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">Требуют пересмотра</h2>
-            <a href="/documents?review=due" className="text-sm text-brand-600 hover:underline">
-              Все →
-            </a>
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {reviewDocs.map((doc) => (
-              <DocumentCard key={doc.id} doc={doc} forHr={hr} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">
-            {/* HR/Admin also see drafts here, so it's not just "published" for them. */}
-            {hr ? "Недавно обновлённые" : "Недавно опубликованные"}
-          </h2>
-          <a href="/documents" className="text-sm text-brand-600 hover:underline">
-            Все документы →
-          </a>
+        <div className="mt-5">
+          <SearchHero />
         </div>
-        {recentDocs.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-gray-200 p-6 text-center text-sm text-gray-400">
-            Пока нет доступных документов.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {recentDocs.map((doc) => (
-              <DocumentCard key={doc.id} doc={doc} forHr={hr} />
-            ))}
-          </div>
-        )}
       </section>
 
-      {favoriteCount > 0 && (
-        <p className="text-sm text-gray-500">
-          У вас {favoriteCount} документ(ов) в{" "}
-          <a href="/favorites" className="text-brand-600 hover:underline">
-            избранном
-          </a>
-          .
-        </p>
+      {topCategories.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-400">Категории</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {topCategories.map((c) => (
+              <CategoryTile
+                key={c.id}
+                name={c.name}
+                slug={c.slug}
+                icon={c.icon}
+                count={counts.get(c.id) ?? 0}
+                subcategories={categories.filter((sub) => sub.parentId === c.id)}
+              />
+            ))}
+          </div>
+        </section>
       )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          <DocumentMiniList
+            title="Недавно добавленные"
+            docs={recentlyAdded}
+            moreHref="/documents"
+            emptyText="Пока нет опубликованных документов."
+            meta={(d) => (d.publishedAt ? `Опубликован ${formatTimestampDate(d.publishedAt)}` : null)}
+          />
+          <DocumentMiniList
+            title="Популярные"
+            docs={popular}
+            emptyText="Здесь появятся документы, которые чаще всего открывают."
+            meta={(d) => {
+              const n = readersOf.get(d.id) ?? 0;
+              return `Открывали ${n} ${pluralRu(n, ["сотрудник", "сотрудника", "сотрудников"])}`;
+            }}
+          />
+        </div>
+        <div className="space-y-6">
+          {hr && reviewDocs.length > 0 && (
+            <DocumentMiniList
+              title="Требуют пересмотра"
+              docs={reviewDocs}
+              moreHref="/documents?review=due"
+              emptyText=""
+              meta={(d) => (d.reviewDueAt ? `Срок пересмотра ${formatDate(d.reviewDueAt)}` : null)}
+            />
+          )}
+          <DocumentMiniList
+            title="Избранное"
+            docs={favorites.map((f) => f.document)}
+            moreHref="/favorites"
+            emptyText="Добавляйте документы в избранное кнопкой «В избранное»."
+          />
+          <DocumentMiniList
+            title="Недавно открытые"
+            docs={recentlyOpened.map((v) => v.document)}
+            moreHref="/recent"
+            emptyText="Вы ещё не открывали документы."
+          />
+        </div>
+      </div>
     </div>
   );
 }

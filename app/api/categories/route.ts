@@ -3,10 +3,17 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireViewerOrAbove, requireHrOrAdmin, handleApiError, ApiError } from "@/lib/rbac";
 import { logAudit } from "@/lib/audit";
+import { CATEGORY_ICONS } from "@/lib/category-icons";
 
 const createSchema = z.object({
-  name: z.string().min(1).max(200),
+  name: z.string().trim().min(1).max(200),
   parentId: z.string().nullable().optional(),
+  icon: z
+    .string()
+    .refine((key) => key in CATEGORY_ICONS, "Неизвестная иконка")
+    .nullable()
+    .optional(),
+  order: z.number().int().min(0).max(10_000).optional(),
 });
 
 function slugify(name: string): string {
@@ -45,7 +52,13 @@ export async function POST(request: NextRequest) {
     }
 
     const category = await prisma.category.create({
-      data: { name: data.name, slug, parentId: data.parentId ?? null },
+      data: {
+        name: data.name,
+        slug,
+        parentId: data.parentId ?? null,
+        icon: data.icon ?? null,
+        order: data.order ?? 0,
+      },
     });
     await logAudit(prisma, session.user.id, "CREATE_CATEGORY", { type: "Category", id: category.id });
 

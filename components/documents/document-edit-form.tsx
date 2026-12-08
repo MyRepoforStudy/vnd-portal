@@ -10,11 +10,18 @@ const inputClass =
 export function DocumentEditForm({
   documentId,
   categories,
+  departments,
   initial,
 }: {
   documentId: string;
+  /** In tree order, with full-path names. */
   categories: { id: string; name: string }[];
+  departments: string[];
   initial: {
+    title: string;
+    description: string | null;
+    keywords: string | null;
+    ownerDepartment: string | null;
     documentNumber: string | null;
     categoryId: string;
     isRestricted: boolean;
@@ -40,6 +47,10 @@ export function DocumentEditForm({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        title: form.get("title"),
+        description: form.get("description") ?? "",
+        keywords: form.get("keywords") ?? "",
+        ownerDepartment: form.get("ownerDepartment") ?? "",
         documentNumber: form.get("documentNumber") || null,
         categoryId: form.get("categoryId"),
         isRestricted: form.get("isRestricted") === "true",
@@ -61,6 +72,55 @@ export function DocumentEditForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+      <div>
+        <label htmlFor="title" className="mb-1 block text-sm font-medium text-gray-700">
+          Название
+        </label>
+        <input id="title" name="title" type="text" required defaultValue={initial.title} className={inputClass} />
+      </div>
+      <div>
+        <label htmlFor="ownerDepartment" className="mb-1 block text-sm font-medium text-gray-700">
+          Ответственное подразделение
+        </label>
+        <input
+          id="ownerDepartment"
+          name="ownerDepartment"
+          type="text"
+          list="owner-departments"
+          defaultValue={initial.ownerDepartment ?? ""}
+          className={inputClass}
+        />
+        <datalist id="owner-departments">
+          {departments.map((d) => (
+            <option key={d} value={d} />
+          ))}
+        </datalist>
+      </div>
+      <div>
+        <label htmlFor="description" className="mb-1 block text-sm font-medium text-gray-700">
+          Краткое описание
+        </label>
+        <textarea
+          id="description"
+          name="description"
+          rows={3}
+          defaultValue={initial.description ?? ""}
+          className={inputClass}
+        />
+      </div>
+      <div>
+        <label htmlFor="keywords" className="mb-1 block text-sm font-medium text-gray-700">
+          Ключевые слова
+        </label>
+        <input
+          id="keywords"
+          name="keywords"
+          type="text"
+          placeholder="Через запятую"
+          defaultValue={initial.keywords ?? ""}
+          className={inputClass}
+        />
+      </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="documentNumber" className="mb-1 block text-sm font-medium text-gray-700">

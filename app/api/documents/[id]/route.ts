@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireViewerOrAbove, requireHrOrAdmin, handleApiError, ApiError } from "@/lib/rbac";
-import { isHrPlus, pickDisplayVersion, visibilityWhere } from "@/lib/documents";
+import { buildSearchText, isHrPlus, pickDisplayVersion, visibilityWhere } from "@/lib/documents";
 import { logAudit } from "@/lib/audit";
 import { parseDateOnly } from "@/lib/format";
 
@@ -12,8 +12,15 @@ const dateField = z
   .nullable()
   .optional();
 
+// Optional free text: "" clears it, omitted leaves it unchanged.
+const textField = (max: number) => z.string().trim().max(max).nullable().optional();
+
 const patchSchema = z.object({
-  documentNumber: z.string().max(200).nullable().optional(),
+  title: z.string().trim().min(1, "Укажите название").max(500).optional(),
+  documentNumber: textField(200),
+  description: textField(5000),
+  keywords: textField(1000),
+  ownerDepartment: textField(200),
   categoryId: z.string().min(1).optional(),
   isRestricted: z.boolean().optional(),
   reviewDueAt: dateField,
@@ -22,6 +29,7 @@ const patchSchema = z.object({
 });
 
 const toDate = (value: string | null | undefined) => (value === undefined ? undefined : parseDateOnly(value));
+const toText = (value: string | null | undefined) => (value === undefined ? undefined : value || null);
 
 export async function GET(_request: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -31,7 +39,7 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
       select: { department: true },
     });
     const doc = await prisma.document.findFirst({
-      where: { id: params.id, ...visibilityWhere(session.user.id, session.user.role, user.department) },
+      where: { AND: [{ id: params.id }, visibilityWhere(session.user.id, session.user.role, user.department)] },
       include: {
         category: true,
         // Drafts, versions under review and archived editions are HR/Admin-only.
@@ -50,39 +58,50 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await requireHrOrAdmin();
-    const { effectiveFrom, reviewDueAt, ...rest } = patchSchema.parse(await request.json());
+    const body = patchSchema.parse(await request.json());
 
     const existing = await prisma.document.findUnique({
       where: { id: params.id },
-      include: { versions: { select: { id: true, status: true, versionNumber: true, summary: true } } },
+      include: { versions: { select: { id: true, status: true, versionNumber: true } } },
     });
     if (!existing) throw new ApiError(404, "Документ не найден");
 
-    if (rest.categoryId) {
-      const category = await prisma.category.findUnique({ where: { id: rest.categoryId } });
+    if (body.categoryId) {
+      const category = await prisma.category.findUnique({ where: { id: body.categoryId } });
       if (!category) throw new ApiError(400, "Некорректная категория");
     }
 
+    const data = {
+      title: body.title,
+      documentNumber: toText(body.documentNumber),
+      description: toText(body.description),
+      keywords: toText(body.keywords),
+      ownerDepartment: toText(body.ownerDepartment),
+      categoryId: body.categoryId,
+      isRestricted: body.isRestricted,
+      reviewDueAt: toDate(body.reviewDueAt),
+    };
+    const merged = { ...existing, ...Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)) };
     const displayVersion = pickDisplayVersion(existing.versions);
-    const documentNumber = rest.documentNumber === undefined ? existing.documentNumber : rest.documentNumber;
 
     const updated = await prisma.$transaction(async (tx) => {
       const doc = await tx.document.update({
         where: { id: params.id },
-        data: {
-          ...rest,
-          reviewDueAt: toDate(reviewDueAt),
-          // The number is part of what full-text search matches on.
-          searchText: [existing.title, displayVersion?.summary, documentNumber].filter(Boolean).join(" "),
-        },
+        data: { ...data, searchText: buildSearchText(merged) },
       });
-      if (effectiveFrom !== undefined && displayVersion) {
+      if (displayVersion && (body.effectiveFrom !== undefined || body.title !== undefined)) {
         await tx.documentVersion.update({
           where: { id: displayVersion.id },
-          data: { effectiveFrom: toDate(effectiveFrom) },
+          data: {
+            effectiveFrom: toDate(body.effectiveFrom),
+            // Publishing copies the edition's title onto the document, so a
+            // rename must reach the current edition too or the next
+            // publication would undo it.
+            title: body.title,
+          },
         });
       }
-      const changed = Object.entries({ ...rest, reviewDueAt, effectiveFrom })
+      const changed = Object.entries(body)
         .filter(([, value]) => value !== undefined)
         .map(([field]) => field);
       await logAudit(tx, session.user.id, "UPDATE_DOCUMENT", { type: "Document", id: params.id }, { changed });
@@ -90,6 +109,29 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     });
 
     return NextResponse.json(updated);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+/**
+ * Soft delete: hides the document from every list, search and reader, but
+ * keeps the row, its versions, files and audit trail - a regulatory
+ * registry has to be able to show what was in force when. HR/Admin can
+ * restore it (POST ./restore).
+ */
+export async function DELETE(_request: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const session = await requireHrOrAdmin();
+    const existing = await prisma.document.findUnique({ where: { id: params.id }, select: { archivedAt: true } });
+    if (!existing) throw new ApiError(404, "Документ не найден");
+    if (existing.archivedAt) throw new ApiError(400, "Документ уже удалён");
+
+    await prisma.$transaction(async (tx) => {
+      await tx.document.update({ where: { id: params.id }, data: { archivedAt: new Date() } });
+      await logAudit(tx, session.user.id, "DELETE_DOCUMENT", { type: "Document", id: params.id });
+    });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);
   }

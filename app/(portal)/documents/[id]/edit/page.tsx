@@ -4,6 +4,8 @@ import { redirect, notFound } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isHrPlus, pickDisplayVersion } from "@/lib/documents";
+import { categoryOptions, getAllCategories } from "@/lib/categories";
+import { getDepartmentSuggestions } from "@/lib/departments";
 import { toDateInputValue } from "@/lib/format";
 import { DocumentEditForm } from "@/components/documents/document-edit-form";
 import { DocumentAccessManager } from "@/components/documents/document-access-manager";
@@ -14,7 +16,7 @@ export default async function EditDocumentPage({ params }: { params: { id: strin
     redirect(`/documents/${params.id}`);
   }
 
-  const [doc, categories, userDepartments, grantDepartments, candidates] = await Promise.all([
+  const [doc, categories, departments, candidates] = await Promise.all([
     prisma.document.findUnique({
       where: { id: params.id },
       include: {
@@ -25,17 +27,8 @@ export default async function EditDocumentPage({ params }: { params: { id: strin
         },
       },
     }),
-    prisma.category.findMany({ orderBy: [{ order: "asc" }, { name: "asc" }] }),
-    prisma.user.findMany({
-      where: { department: { not: null } },
-      distinct: ["department"],
-      select: { department: true },
-    }),
-    prisma.documentAccess.findMany({
-      where: { department: { not: null } },
-      distinct: ["department"],
-      select: { department: true },
-    }),
+    getAllCategories(),
+    getDepartmentSuggestions(),
     // HR/Admin already see every document, so they're never grant targets.
     prisma.user.findMany({
       where: { role: { in: ["NONE", "VIEWER"] } },
@@ -44,11 +37,10 @@ export default async function EditDocumentPage({ params }: { params: { id: strin
     }),
   ]);
   if (!doc) notFound();
+  // A deleted document is restored from its page first, then edited.
+  if (doc.archivedAt) redirect(`/documents/${doc.id}`);
 
   const currentVersion = pickDisplayVersion(doc.versions);
-  const departments = Array.from(
-    new Set([...userDepartments, ...grantDepartments].map((d) => d.department!).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b, "ru"));
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -60,8 +52,13 @@ export default async function EditDocumentPage({ params }: { params: { id: strin
       </div>
       <DocumentEditForm
         documentId={doc.id}
-        categories={categories}
+        categories={categoryOptions(categories)}
+        departments={departments}
         initial={{
+          title: doc.title,
+          description: doc.description,
+          keywords: doc.keywords,
+          ownerDepartment: doc.ownerDepartment,
           documentNumber: doc.documentNumber,
           categoryId: doc.categoryId,
           isRestricted: doc.isRestricted,

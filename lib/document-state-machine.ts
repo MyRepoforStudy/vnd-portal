@@ -2,6 +2,7 @@ import type { DocumentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/rbac";
 import { logAudit } from "@/lib/audit";
+import { buildSearchText } from "@/lib/documents";
 
 type Transition = "submit" | "publish" | "reject" | "discard" | "archive";
 
@@ -60,11 +61,15 @@ export async function transitionVersion(
         where: { documentId: version.documentId, status: "PUBLISHED", id: { not: versionId } },
         data: { status: "ARCHIVED", archivedAt: now },
       });
+      // The new edition's title becomes the document's title (an edition
+      // may rename the document), and the document's publication date moves.
+      const doc = await tx.document.findUniqueOrThrow({ where: { id: version.documentId } });
       await tx.document.update({
         where: { id: version.documentId },
         data: {
           title: version.title,
-          searchText: `${version.title} ${version.summary ?? ""}`.trim(),
+          publishedAt: now,
+          searchText: buildSearchText({ ...doc, title: version.title }),
         },
       });
     }

@@ -37,15 +37,18 @@ function buildPlaceholderPdf(label: string): Buffer {
   return Buffer.from(pdf, "latin1");
 }
 
-async function saveSeedFile(documentId: string, label: string) {
+async function saveSeedFile(documentId: string, title: string, documentNumber: string) {
   const dir = path.join(UPLOAD_ROOT, documentId);
   await mkdir(dir, { recursive: true });
   const fileName = "document.pdf";
-  await writeFile(path.join(dir, fileName), buildPlaceholderPdf(label));
+  // The built-in PDF font has no Cyrillic, so the page body only carries an
+  // ASCII label; the real (Cyrillic) title is the DB record and file name.
+  const pdf = buildPlaceholderPdf(`Sample document ${documentNumber.replace(/[^\x20-\x7e]/g, "")}`.trim());
+  await writeFile(path.join(dir, fileName), pdf);
   return {
     filePath: path.join(documentId, fileName),
-    fileName: `${label}.pdf`,
-    fileSize: buildPlaceholderPdf(label).length,
+    fileName: `${title}.pdf`,
+    fileSize: pdf.length,
     mimeType: "application/pdf",
   };
 }
@@ -104,68 +107,72 @@ async function main() {
     },
   });
 
-  const lending = await prisma.category.upsert({
-    where: { slug: "lending" },
-    update: {},
-    create: { name: "Кредитование", slug: "lending", order: 0 },
-  });
-  const retailLending = await prisma.category.upsert({
-    where: { slug: "retail-lending" },
-    update: {},
-    create: { name: "Розничное кредитование", slug: "retail-lending", parentId: lending.id, order: 0 },
-  });
-  const compliance = await prisma.category.upsert({
-    where: { slug: "compliance" },
-    update: {},
-    create: { name: "Комплаенс", slug: "compliance", order: 1 },
-  });
-  const hrPolicies = await prisma.category.upsert({
-    where: { slug: "hr-policies" },
-    update: {},
-    create: { name: "HR-политики", slug: "hr-policies", order: 2 },
-  });
-  const operations = await prisma.category.upsert({
-    where: { slug: "operations" },
-    update: {},
-    create: { name: "Операционные процедуры", slug: "operations", order: 3 },
-  });
+  // Same top-level structure as migration *_library_structure creates on an
+  // empty production install, plus a few subcategories to exercise nesting.
+  async function category(slug: string, name: string, icon: string, order: number, parentId?: string) {
+    return prisma.category.upsert({
+      where: { slug },
+      update: {},
+      create: { slug, name, icon, order, parentId },
+    });
+  }
+  const normative = await category("normative", "Нормативные документы", "scale", 0);
+  const policies = await category("policies", "Политики", "scale", 0, normative.id);
+  const regulations = await category("regulations", "Положения", "scale", 1, normative.id);
+  const processes = await category("processes", "Бизнес-процессы и регламенты", "workflow", 1);
+  const instructions = await category("instructions", "Инструкции", "book", 2);
+  const hrDocs = await category("hr", "Кадровые документы", "users", 3);
+  const infosec = await category("infosec", "Информационная безопасность", "shield", 4);
+  await category("finance", "Финансовые документы", "wallet", 5);
+  await category("administrative", "Административные документы", "building", 6);
+  const templates = await category("templates", "Формы и шаблоны", "template", 7);
+  await category("other", "Прочие документы", "folder", 8);
 
   async function seedDocument(opts: {
     title: string;
     documentNumber: string;
     categoryId: string;
-    summary: string;
+    description: string;
+    ownerDepartment: string;
+    keywords?: string;
     isRestricted?: boolean;
   }) {
     const existing = await prisma.document.findFirst({ where: { documentNumber: opts.documentNumber } });
     if (existing) return existing;
 
+    const publishedAt = new Date();
     const document = await prisma.document.create({
       data: {
         title: opts.title,
         documentNumber: opts.documentNumber,
+        description: opts.description,
+        keywords: opts.keywords,
+        ownerDepartment: opts.ownerDepartment,
         categoryId: opts.categoryId,
         isRestricted: opts.isRestricted ?? false,
+        publishedAt,
         createdById: hr.id,
-        searchText: `${opts.title} ${opts.summary} ${opts.documentNumber}`,
+        searchText: [opts.title, opts.documentNumber, opts.description, opts.keywords, opts.ownerDepartment]
+          .filter(Boolean)
+          .join(" "),
       },
     });
 
-    const saved = await saveSeedFile(document.id, opts.title);
+    const saved = await saveSeedFile(document.id, opts.title, opts.documentNumber);
     await prisma.documentVersion.create({
       data: {
         documentId: document.id,
         versionNumber: 1,
         status: "PUBLISHED",
         title: opts.title,
-        summary: opts.summary,
+        summary: "Первая редакция",
         fileName: saved.fileName,
         filePath: saved.filePath,
         fileSize: saved.fileSize,
         mimeType: saved.mimeType,
         authorId: hr.id,
         publishedById: hr.id,
-        publishedAt: new Date(),
+        publishedAt,
       },
     });
 
@@ -173,31 +180,73 @@ async function main() {
   }
 
   await seedDocument({
-    title: "Положение о розничном кредитовании",
+    title: "Кредитная политика банка",
     documentNumber: "ВНД-001",
-    categoryId: retailLending.id,
-    summary: "Порядок предоставления розничных кредитов физическим лицам",
+    categoryId: policies.id,
+    description: "Принципы кредитования физических и юридических лиц, лимиты и полномочия",
+    ownerDepartment: "Департамент кредитных рисков",
+    keywords: "кредит, лимиты, залог",
   });
 
   await seedDocument({
     title: "Политика ПОД/ФТ",
     documentNumber: "ВНД-014",
-    categoryId: compliance.id,
-    summary: "Противодействие легализации доходов, полученных преступным путём",
+    categoryId: policies.id,
+    description: "Противодействие легализации доходов, полученных преступным путём, и финансированию терроризма",
+    ownerDepartment: "Комплаенс",
+    keywords: "ПОД/ФТ, AML, подозрительные операции",
   });
 
   await seedDocument({
     title: "Положение об оплате труда",
     documentNumber: "ВНД-027",
-    categoryId: hrPolicies.id,
-    summary: "Порядок начисления заработной платы и премий",
+    categoryId: hrDocs.id,
+    description: "Порядок начисления заработной платы, премий и надбавок",
+    ownerDepartment: "HR",
+    keywords: "зарплата, премия, KPI",
+  });
+
+  await seedDocument({
+    title: "Положение о структурных подразделениях",
+    documentNumber: "ВНД-033",
+    categoryId: regulations.id,
+    description: "Функции и подчинённость подразделений головного офиса",
+    ownerDepartment: "Административный департамент",
+  });
+
+  await seedDocument({
+    title: "Инструкция по работе с паролями",
+    documentNumber: "ИБ-007",
+    categoryId: infosec.id,
+    description: "Требования к сложности, хранению и смене паролей сотрудников",
+    ownerDepartment: "Служба информационной безопасности",
+    keywords: "пароль, учётная запись, доступ",
+  });
+
+  await seedDocument({
+    title: "Инструкция по открытию текущего счёта",
+    documentNumber: "ИН-112",
+    categoryId: instructions.id,
+    description: "Пошаговый порядок открытия счёта физическому лицу в АБС",
+    ownerDepartment: "Розничный бизнес",
+    keywords: "счёт, АБС, физические лица",
+  });
+
+  await seedDocument({
+    title: "Форма заявления на отпуск",
+    documentNumber: "Ф-004",
+    categoryId: templates.id,
+    description: "Бланк заявления на ежегодный оплачиваемый отпуск",
+    ownerDepartment: "HR",
+    keywords: "отпуск, заявление, бланк",
   });
 
   const restricted = await seedDocument({
     title: "Регламент внутреннего расследования",
     documentNumber: "ВНД-031",
-    categoryId: compliance.id,
-    summary: "Ограниченный доступ: только Комплаенс и служба безопасности",
+    categoryId: processes.id,
+    description: "Порядок проведения служебных расследований. Ограниченный доступ: Комплаенс и служба безопасности",
+    ownerDepartment: "Комплаенс",
     isRestricted: true,
   });
   await prisma.documentAccess.upsert({
@@ -214,8 +263,10 @@ async function main() {
   await seedDocument({
     title: "Регламент проведения платежей",
     documentNumber: "ВНД-042",
-    categoryId: operations.id,
-    summary: "Порядок обработки исходящих и входящих платежей",
+    categoryId: processes.id,
+    description: "Порядок обработки исходящих и входящих платежей",
+    ownerDepartment: "Операционный департамент",
+    keywords: "платёж, SWIFT, перевод",
   });
 
   const existingRequest = await prisma.accessRequest.findFirst({

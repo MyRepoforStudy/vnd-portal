@@ -1,55 +1,109 @@
+import { cookies } from "next/headers";
 import { getServerSession } from "next-auth";
+import type { Prisma } from "@prisma/client";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { searchDocuments } from "@/lib/search";
-import { StatusBadge } from "@/components/documents/badges";
-import Link from "next/link";
-import { FileText, Lock } from "lucide-react";
+import {
+  isHrPlus,
+  listFilterWhere,
+  listInclude,
+  listOrderBy,
+  parseView,
+  VIEW_COOKIE,
+  type ListParams,
+} from "@/lib/documents";
+import { searchDocumentIds } from "@/lib/search";
+import { getAllCategories, subtreeIds } from "@/lib/categories";
+import { pluralRu } from "@/lib/format";
+import { DocumentList } from "@/components/documents/document-list";
+import { ListControls } from "@/components/documents/list-controls";
+import { SearchHero } from "@/components/documents/search-hero";
+import { SearchCategoryFilter } from "@/components/documents/search-category-filter";
 
-export default async function SearchPage({ searchParams }: { searchParams: { q?: string } }) {
+export default async function SearchPage({
+  searchParams,
+}: {
+  searchParams: ListParams & { q?: string; category?: string };
+}) {
   const session = await getServerSession(authOptions);
   const { id: userId, role } = session!.user;
+  const hr = isHrPlus(role);
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { department: true } });
 
-  const query = searchParams.q ?? "";
-  const hits = query ? await searchDocuments(query, { userId, role, department: user.department }) : [];
-  const categories = hits.length
-    ? await prisma.category.findMany({ where: { id: { in: hits.map((h) => h.categoryId) } } })
-    : [];
-  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  const query = (searchParams.q ?? "").trim();
+  // Visibility is applied inside searchDocumentIds; filters narrow the hits further.
+  const ids = query ? await searchDocumentIds(query, { userId, role, department: user.department }) : [];
+
+  const categories = await getAllCategories();
+  const category = searchParams.category ? categories.find((c) => c.slug === searchParams.category) : undefined;
+  const hitsWhere: Prisma.DocumentWhereInput = {
+    AND: [{ id: { in: ids } }, category ? { categoryId: { in: subtreeIds(categories, category.id) } } : {}],
+  };
+
+  const relevance = !searchParams.sort || searchParams.sort === "relevance";
+  const [unordered, hitDepartments, hitCategories] = ids.length
+    ? await Promise.all([
+        prisma.document.findMany({
+          where: { AND: [hitsWhere, listFilterWhere(searchParams, role)] },
+          include: listInclude(role),
+          orderBy: relevance ? undefined : listOrderBy(searchParams.sort),
+        }),
+        prisma.document.findMany({
+          where: { id: { in: ids }, ownerDepartment: { not: null } },
+          distinct: ["ownerDepartment"],
+          select: { ownerDepartment: true },
+        }),
+        prisma.document.findMany({ where: { id: { in: ids } }, distinct: ["categoryId"], select: { categoryId: true } }),
+      ])
+    : [[], [], []];
+
+  // Keep the search's own ranking unless another sort was chosen.
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  const docs = relevance ? [...unordered].sort((a, b) => rank.get(a.id)! - rank.get(b.id)!) : unordered;
+
+  // Only categories (and their ancestors) that actually contain hits are offered as filters.
+  const hitCategoryIds = new Set(hitCategories.map((c) => c.categoryId));
+  const categoryOptions = categories
+    .filter((c) => subtreeIds(categories, c.id).some((id) => hitCategoryIds.has(id)))
+    .map((c) => ({
+      slug: c.slug,
+      name: c.parentId ? `${categories.find((p) => p.id === c.parentId)?.name ?? ""} › ${c.name}` : c.name,
+    }));
+  const departments = hitDepartments
+    .map((d) => d.ownerDepartment!)
+    .sort((a, b) => a.localeCompare(b, "ru"));
+  const view = parseView(searchParams.view, cookies().get(VIEW_COOKIE)?.value);
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-lg font-semibold text-gray-900">Поиск{query ? `: «${query}»` : ""}</h1>
+    <div className="space-y-5">
+      <div>
+        <h1 className="mb-3 text-lg font-semibold text-gray-900">Поиск документов</h1>
+        <SearchHero defaultValue={query} />
+      </div>
 
-      {!query ? (
-        <p className="text-sm text-gray-500">Введите запрос в поле поиска сверху.</p>
-      ) : hits.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-gray-200 p-6 text-center text-sm text-gray-400">
-          Ничего не найдено.
-        </p>
+      {query ? (
+        <>
+          <p className="text-sm text-gray-500">
+            По запросу «{query}» найдено {docs.length}{" "}
+            {pluralRu(docs.length, ["документ", "документа", "документов"])}
+          </p>
+          {ids.length > 0 && (
+            <div className="space-y-3">
+              {categoryOptions.length > 1 && <SearchCategoryFilter options={categoryOptions} />}
+              <ListControls view={view} departments={departments} forHr={hr} relevanceSort />
+            </div>
+          )}
+          <DocumentList
+            docs={docs}
+            view={view}
+            forHr={hr}
+            emptyText="Ничего не найдено. Попробуйте другой запрос или начало слова."
+          />
+        </>
       ) : (
-        <div className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white">
-          {hits.map((hit) => (
-            <Link
-              key={hit.id}
-              href={`/documents/${hit.id}`}
-              className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50"
-            >
-              <FileText className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-sm font-medium text-gray-900">{hit.title}</span>
-                  {hit.isRestricted && <Lock className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />}
-                </div>
-                <p className="truncate text-xs text-gray-500">
-                  {hit.documentNumber ? `№ ${hit.documentNumber} · ` : ""}
-                  {categoryById.get(hit.categoryId)?.name}
-                </p>
-              </div>
-            </Link>
-          ))}
-        </div>
+        <p className="text-sm text-gray-500">
+          Ищите по названию, номеру документа, категории, подразделению или ключевым словам.
+        </p>
       )}
     </div>
   );

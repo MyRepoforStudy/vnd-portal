@@ -23,6 +23,9 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     if (!allowed) throw new ApiError(403, "Нет доступа к этому документу");
 
     const isHrPlus = session.user.role === "HR" || session.user.role === "ADMIN";
+    // A deleted document's file stays on disk (for HR/Admin and restore) but
+    // must not be reachable by readers through an old link.
+    if (document.archivedAt && !isHrPlus) throw new ApiError(404, "Документ не найден");
     const versionId = request.nextUrl.searchParams.get("versionId");
 
     const version = versionId && isHrPlus

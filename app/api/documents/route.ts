@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireViewerOrAbove, requireHrOrAdmin, handleApiError, ApiError } from "@/lib/rbac";
-import { listVersionsArg, visibilityWhere } from "@/lib/documents";
+import { buildSearchText, listVersionsArg, visibilityWhere } from "@/lib/documents";
 import { validateDocumentFile, saveDocumentFile } from "@/lib/storage/local";
 import { logAudit } from "@/lib/audit";
 import { parseDateOnly } from "@/lib/format";
@@ -38,7 +38,10 @@ export async function POST(request: NextRequest) {
     const title = String(formData.get("title") ?? "").trim();
     const documentNumber = String(formData.get("documentNumber") ?? "").trim() || null;
     const categoryId = String(formData.get("categoryId") ?? "");
-    const summary = String(formData.get("summary") ?? "").trim() || null;
+    const text = (name: string) => String(formData.get(name) ?? "").trim() || null;
+    const description = text("description");
+    const keywords = text("keywords");
+    const ownerDepartment = text("ownerDepartment");
     const isRestricted = formData.get("isRestricted") === "true";
     const effectiveFrom = parseDateOnly(String(formData.get("effectiveFrom") ?? ""));
     const reviewDueAt = parseDateOnly(String(formData.get("reviewDueAt") ?? ""));
@@ -54,11 +57,14 @@ export async function POST(request: NextRequest) {
       data: {
         title,
         documentNumber,
+        description,
+        keywords,
+        ownerDepartment,
         categoryId,
         isRestricted,
         reviewDueAt,
         createdById: session.user.id,
-        searchText: [title, summary, documentNumber].filter(Boolean).join(" "),
+        searchText: buildSearchText({ title, documentNumber, description, keywords, ownerDepartment }),
       },
     });
 
@@ -68,7 +74,9 @@ export async function POST(request: NextRequest) {
         documentId: document.id,
         versionNumber: 1,
         title,
-        summary,
+        // A version's summary describes what changed in that edition; the
+        // first one has nothing to compare against.
+        summary: "Первая редакция",
         fileName: saved.fileName,
         filePath: saved.filePath,
         fileSize: saved.fileSize,

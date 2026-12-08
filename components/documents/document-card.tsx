@@ -3,26 +3,32 @@ import { FileText, Lock } from "lucide-react";
 import type { DocumentStatus } from "@prisma/client";
 import { EffectiveBadge, ReviewBadge, StatusBadge } from "@/components/documents/badges";
 import { reviewState } from "@/lib/documents";
+import { fileTypeLabel } from "@/lib/file-types";
 import { formatTimestampDate } from "@/lib/format";
 
 /**
- * Structurally matches a Document queried with
- * `include: { category: true, versions: listVersionsArg(role) }` - the
- * single included version is the newest one for HR/Admin and the published
- * one for everyone else.
+ * Structurally matches a Document queried with `include: listInclude(role)`
+ * - the single included version is the newest one for HR/Admin and the
+ * published one for everyone else.
  */
-export interface DocumentCardData {
+export interface DocumentListItem {
   id: string;
   title: string;
   documentNumber: string | null;
   isRestricted: boolean;
+  ownerDepartment: string | null;
   reviewDueAt: Date | null;
+  publishedAt: Date | null;
   updatedAt: Date;
-  category: { name: string };
-  versions: { status: DocumentStatus; effectiveFrom: Date | null }[];
+  category: { name: string; parent: { name: string } | null };
+  versions: { id: string; status: DocumentStatus; effectiveFrom: Date | null; mimeType: string }[];
 }
 
-export function DocumentCard({ doc, forHr }: { doc: DocumentCardData; forHr: boolean }) {
+export function categoryLabel(category: DocumentListItem["category"]): string {
+  return category.parent ? `${category.parent.name} › ${category.name}` : category.name;
+}
+
+export function DocumentCard({ doc, forHr }: { doc: DocumentListItem; forHr: boolean }) {
   const version = doc.versions[0];
   return (
     <Link
@@ -39,14 +45,18 @@ export function DocumentCard({ doc, forHr }: { doc: DocumentCardData; forHr: boo
         </div>
         <p className="mt-0.5 truncate text-xs text-gray-500">
           {doc.documentNumber ? `№ ${doc.documentNumber} · ` : ""}
-          {doc.category.name}
+          {categoryLabel(doc.category)}
         </p>
+        {doc.ownerDepartment && <p className="mt-0.5 truncate text-xs text-gray-400">{doc.ownerDepartment}</p>}
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          {/* Everything a VIEWER can see is published, so status is HR/Admin-only noise-reduction. */}
+          {/* Everything a reader can see is published, so status is shown to HR/Admin only. */}
           {forHr && version && <StatusBadge status={version.status} />}
           <EffectiveBadge effectiveFrom={version?.effectiveFrom ?? null} />
           {forHr && <ReviewBadge state={reviewState(doc.reviewDueAt)} dueAt={doc.reviewDueAt} />}
-          <span className="text-xs text-gray-400">Обновлён {formatTimestampDate(doc.updatedAt)}</span>
+          <span className="text-xs text-gray-400">
+            {version ? `${fileTypeLabel(version.mimeType)} · ` : ""}
+            {doc.publishedAt ? formatTimestampDate(doc.publishedAt) : "не опубликован"}
+          </span>
         </div>
       </div>
     </Link>

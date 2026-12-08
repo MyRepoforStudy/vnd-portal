@@ -12,7 +12,7 @@ export function Header({ session, theme }: { session: Session; theme: Theme }) {
         <Link href="/" className="flex items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.svg" alt="BNK Commercial Bank" className="h-7 w-auto" />
-          <span className="hidden text-sm font-medium text-gray-400 sm:inline">База ВНД</span>
+          <span className="hidden text-sm font-medium text-gray-400 lg:inline">База внутренних документов</span>
         </Link>
         <div className="hidden flex-1 justify-center px-6 md:flex">
           <GlobalSearch />

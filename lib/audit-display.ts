@@ -24,6 +24,21 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   GRANT_DOCUMENT_ACCESS: "Выдан доступ к документу",
   REVOKE_DOCUMENT_ACCESS: "Отозван доступ к документу",
   EXPORT_AUDIT_LOG: "Выгрузка журнала аудита",
+  DELETE_DOCUMENT: "Удаление документа",
+  RESTORE_DOCUMENT: "Восстановление документа",
+  DELETE_CATEGORY: "Удаление категории",
+};
+
+const DOCUMENT_FIELD_LABELS: Record<string, string> = {
+  title: "название",
+  documentNumber: "номер",
+  description: "описание",
+  keywords: "ключевые слова",
+  ownerDepartment: "подразделение",
+  categoryId: "категория",
+  isRestricted: "ограничение доступа",
+  reviewDueAt: "срок пересмотра",
+  effectiveFrom: "дата вступления в силу",
 };
 
 export interface AuditFilters {
@@ -113,9 +128,21 @@ export async function describeAuditTargets(entries: TargetRef[]): Promise<Map<st
   return result;
 }
 
+const DELETED_TARGET_LABELS: Record<string, string> = {
+  Document: "Документ (удалён из базы)",
+  DocumentVersion: "Редакция (удалена из базы)",
+  User: "Пользователь (удалён)",
+  AccessRequest: "Заявка (удалена)",
+  Category: "Категория (удалена)",
+};
+
 export function targetLabel(targets: Map<string, string>, entry: TargetRef): string {
   if (!entry.targetType || !entry.targetId) return "";
-  return targets.get(key(entry.targetType, entry.targetId)) ?? `${entry.targetType}:${entry.targetId}`;
+  return (
+    targets.get(key(entry.targetType, entry.targetId)) ??
+    DELETED_TARGET_LABELS[entry.targetType] ??
+    `${entry.targetType}:${entry.targetId}`
+  );
 }
 
 function asRecord(metadata: Prisma.JsonValue | null): Record<string, unknown> | null {
@@ -139,6 +166,12 @@ export function describeAuditDetails(action: AuditAction, metadata: Prisma.JsonV
     case "GRANT_DOCUMENT_ACCESS":
     case "REVOKE_DOCUMENT_ACCESS":
       return m.granteeType === "DEPARTMENT" ? `отдел «${m.department}»` : `сотрудник ${m.fullName ?? m.ldapUid}`;
+    case "UPDATE_DOCUMENT":
+      return Array.isArray(m.changed) && m.changed.length
+        ? `изменено: ${m.changed.map((f) => DOCUMENT_FIELD_LABELS[String(f)] ?? String(f)).join(", ")}`
+        : "";
+    case "DELETE_CATEGORY":
+      return m.name ? `«${m.name}»` : "";
     case "EXPORT_AUDIT_LOG": {
       const rows = Number(m.rows) || 0;
       return `${rows} ${pluralRu(rows, ["запись", "записи", "записей"])}`;

@@ -14,7 +14,7 @@ const plexSans = IBM_Plex_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "База ВНД — BNK Commercial Bank",
+  title: "База внутренних документов — BNK Commercial Bank",
   description: "Внутренние нормативные документы банка",
 };
 

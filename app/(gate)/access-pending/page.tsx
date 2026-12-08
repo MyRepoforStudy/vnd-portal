@@ -18,7 +18,7 @@ export default async function AccessPendingPage() {
     <div className="w-full max-w-md rounded-xl border border-gray-200 bg-white p-8 shadow-sm">
       <h1 className="mb-1 text-xl font-semibold text-gray-900">Доступ не предоставлен</h1>
       <p className="mb-6 text-sm text-gray-500">
-        Ваша учётная запись подтверждена, но администратор ещё не выдал вам роль в Базе ВНД.
+        Ваша учётная запись подтверждена, но администратор ещё не выдал вам роль в Базе внутренних документов.
         Отправьте заявку — как только доступ откроют, документы появятся здесь автоматически.
       </p>
       <AccessRequestForm hasPending={!!pending} />

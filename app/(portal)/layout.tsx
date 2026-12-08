@@ -11,8 +11,8 @@ import { getTopCategories } from "@/lib/categories";
 // The full shell (Header + IconSidebar, i.e. every nav item and every piece
 // of chrome that could leak the existence of documents/categories) lives
 // only under this layout. A Role.NONE user is redirected out before any of
-// it renders - see the belt-and-suspenders check below, on top of
-// middleware.ts's redirect.
+// it renders. This check is the NONE gate - middleware.ts deliberately
+// doesn't look at roles (see the comment there).
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSession(authOptions);
   if (!session) {
@@ -33,7 +33,7 @@ export default async function PortalLayout({ children }: { children: React.React
         <div className="mx-auto flex max-w-[1600px]">
           <IconSidebar
             role={session.user.role}
-            topCategories={topCategories.map((c) => ({ ...c, children: [] }))}
+            topCategories={topCategories.map(({ id, name, slug, icon }) => ({ id, name, slug, icon }))}
           />
           <main className="page-transition min-w-0 flex-1 px-6 py-6 lg:px-10">{children}</main>
         </div>

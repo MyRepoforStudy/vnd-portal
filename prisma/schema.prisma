@@ -61,6 +61,9 @@ enum AuditAction {
   GRANT_DOCUMENT_ACCESS
   REVOKE_DOCUMENT_ACCESS
   EXPORT_AUDIT_LOG
+  DELETE_DOCUMENT
+  RESTORE_DOCUMENT
+  DELETE_CATEGORY
 }
 
 // NOTE: two indexes exist only in raw SQL (migration *_search_and_constraints)
@@ -90,6 +93,7 @@ model User {
   accessRequestsDecided AccessRequest[]   @relation("Decider")
   documentAccessGrants  DocumentAccess[]
   favorites             Favorite[]
+  documentViews         DocumentView[]
   auditLogs             AuditLog[]        @relation("Actor")
 
   @@index([role])
@@ -99,6 +103,8 @@ model Category {
   id       String     @id @default(cuid())
   name     String
   slug     String     @unique
+  // Key into lib/category-icons.ts (e.g. "scale", "shield"); null = default folder icon.
+  icon     String?
   parentId String?
   parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
   children Category[] @relation("CategoryTree")
@@ -115,10 +121,22 @@ model Document {
   // Denormalized from the current PUBLISHED version so list views never need
   // to join through DocumentVersion just to render a title.
   title          String
+  // Short description of the document as a whole (what it governs). Distinct
+  // from DocumentVersion.summary, which describes what changed in an edition.
+  description    String?   @db.Text
+  // Free-form search keywords, comma-separated.
+  keywords       String?
+  // Department responsible for the document ("ответственное подразделение").
+  ownerDepartment String?
+  // title + number + description + keywords + department - the full-text
+  // search index runs over this (see lib/documents.ts buildSearchText).
   searchText     String    @default("") @db.Text
   categoryId     String
   category       Category  @relation(fields: [categoryId], references: [id])
   isRestricted   Boolean   @default(false)
+  // When the current edition was published - denormalized from
+  // DocumentVersion so lists can sort by it.
+  publishedAt    DateTime?
   // Deadline for the next mandatory review of the document as a whole
   // (date-only, stored as UTC midnight). Document-level rather than
   // per-version because "reviewed, no changes needed" is a real outcome that
@@ -126,6 +144,9 @@ model Document {
   reviewDueAt    DateTime?
   createdById    String
   createdBy      User      @relation("DocumentCreator", fields: [createdById], references: [id])
+  // Set = deleted. Soft delete: the row, its versions, files and audit trail
+  // stay (an internal regulatory registry must be able to show what was in
+  // force when); it just disappears from every list, and HR/Admin can restore it.
   archivedAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -133,11 +154,31 @@ model Document {
   versions       DocumentVersion[]
   access         DocumentAccess[]
   favorites      Favorite[]
+  views          DocumentView[]
   accessRequests AccessRequest[]
 
   @@index([categoryId])
   @@index([isRestricted])
   @@index([reviewDueAt])
+  @@index([ownerDepartment])
+  @@index([publishedAt])
+}
+
+// One row per (user, document): powers "recently opened" (by lastViewedAt)
+// and "popular" (number of distinct people who opened the document, so one
+// person reloading a page doesn't make it popular).
+model DocumentView {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  documentId   String
+  document     Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  viewCount    Int      @default(1)
+  lastViewedAt DateTime @default(now())
+
+  @@unique([userId, documentId])
+  @@index([userId, lastViewedAt])
+  @@index([documentId])
 }
 
 model DocumentVersion {
