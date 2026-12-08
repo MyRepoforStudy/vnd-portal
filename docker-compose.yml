@@ -31,9 +31,12 @@ services:
       dockerfile: Dockerfile
       target: builder
       args:
-        HTTP_PROXY: "${HTTP_PROXY:-}"
-        HTTPS_PROXY: "${HTTPS_PROXY:-}"
-        NO_PROXY: "${NO_PROXY:-}"
+        # Corporate proxy for npm/apk during the build. Taken from .env or the
+        # shell, upper- or lower-case (Linux servers usually export lower-case
+        # http_proxy) - without it `npm ci` can't reach the registry.
+        HTTP_PROXY: "${HTTP_PROXY:-${http_proxy:-}}"
+        HTTPS_PROXY: "${HTTPS_PROXY:-${https_proxy:-}}"
+        NO_PROXY: "${NO_PROXY:-${no_proxy:-}}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,9 +55,12 @@ services:
       dockerfile: Dockerfile
       target: builder
       args:
-        HTTP_PROXY: "${HTTP_PROXY:-}"
-        HTTPS_PROXY: "${HTTPS_PROXY:-}"
-        NO_PROXY: "${NO_PROXY:-}"
+        # Corporate proxy for npm/apk during the build. Taken from .env or the
+        # shell, upper- or lower-case (Linux servers usually export lower-case
+        # http_proxy) - without it `npm ci` can't reach the registry.
+        HTTP_PROXY: "${HTTP_PROXY:-${http_proxy:-}}"
+        HTTPS_PROXY: "${HTTPS_PROXY:-${https_proxy:-}}"
+        NO_PROXY: "${NO_PROXY:-${no_proxy:-}}"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -68,9 +74,12 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        HTTP_PROXY: "${HTTP_PROXY:-}"
-        HTTPS_PROXY: "${HTTPS_PROXY:-}"
-        NO_PROXY: "${NO_PROXY:-}"
+        # Corporate proxy for npm/apk during the build. Taken from .env or the
+        # shell, upper- or lower-case (Linux servers usually export lower-case
+        # http_proxy) - without it `npm ci` can't reach the registry.
+        HTTP_PROXY: "${HTTP_PROXY:-${http_proxy:-}}"
+        HTTPS_PROXY: "${HTTPS_PROXY:-${https_proxy:-}}"
+        NO_PROXY: "${NO_PROXY:-${no_proxy:-}}"
     restart: unless-stopped
     depends_on:
       postgres:

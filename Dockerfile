@@ -1,4 +1,10 @@
-# syntax=docker/dockerfile:1
+# Deliberately no BuildKit "syntax" parser directive at the top of this file:
+# it makes BuildKit fetch the dockerfile frontend image from Docker Hub on
+# every build - a request the
+# Docker daemon makes itself, which fails behind the bank's proxy (the build
+# dies at line 1 with "failed to resolve source metadata for
+# docker.io/docker/dockerfile:1"). Nothing here needs a newer frontend than
+# the one built into Docker.
 
 FROM node:20-alpine AS base
 

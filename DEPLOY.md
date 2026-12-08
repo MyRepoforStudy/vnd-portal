@@ -5,7 +5,7 @@
 ## 1. Требования на сервере
 
 - Docker Engine + плагин Docker Compose (`docker compose version` должен работать).
-- Исходящий доступ в интернет во время сборки образа (`npm ci`, скачивание `node:20-alpine`) — либо задайте `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` в `.env`, если сервер за корпоративным прокси.
+- Исходящий доступ в интернет во время сборки образа (`npm ci`, скачивание `node:20-alpine`). За корпоративным прокси сборка сама берёт `http_proxy`/`https_proxy`/`no_proxy` из окружения оболочки (или `HTTP_PROXY`/… из `.env`) — см. раздел 11, если образ `node:20-alpine` не скачивается.
 - Сетевой доступ с сервера до LDAP/AD-контроллера банка (порт из `LDAP_URL`, обычно 389/636).
 - Открытый порт 3000 наружу (либо порт вашего reverse-proxy, если он терминирует TLS перед приложением — см. раздел 7).
 
@@ -138,3 +138,28 @@ docker run --rm -v vnd-portal_vnd_uploads:/data -v "$(pwd)":/backup alpine \
 - Порт Postgres по умолчанию **не публикуется наружу** (см. комментарий в `docker-compose.yml`) — так и должно оставаться на проде.
 - `AUTH_DEV_MODE` обязательно `false` в бою — иначе вход принимает любой пароль.
 - `.env` содержит секреты (`NEXTAUTH_SECRET`, пароль сервисного LDAP-аккаунта) — не коммитьте его (уже в `.gitignore`), ограничьте права на файл (`chmod 600 .env`).
+
+## 11. Сборка за корпоративным прокси
+
+Прокси нужен в двух разных местах:
+
+1. **Внутри сборки** (`npm ci`, `apk add`) — передаётся аргументами сборки из `docker-compose.yml`. Берётся из `http_proxy`/`https_proxy`/`no_proxy` в окружении оболочки, где вы запускаете `docker compose`, либо из `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` в `.env`. Ничего настраивать не нужно, если прокси уже экспортирован в оболочке (`env | grep -i proxy`).
+2. **Самому демону Docker** — для скачивания базового образа `node:20-alpine` с Docker Hub. Демон **не видит** переменные вашей оболочки. Если сборка падает на `FROM node:20-alpine` с `failed to resolve source metadata ... context deadline exceeded`, задайте прокси демону:
+
+   Подставьте значения из `env | grep -i proxy` на сервере:
+
+   ```bash
+   mkdir -p /etc/systemd/system/docker.service.d
+   cat > /etc/systemd/system/docker.service.d/http-proxy.conf <<'EOF'
+   [Service]
+   Environment="HTTP_PROXY=http://<адрес-прокси>:<порт>"
+   Environment="HTTPS_PROXY=http://<адрес-прокси>:<порт>"
+   Environment="NO_PROXY=localhost,127.0.0.1,<внутренний-домен>,<внутренние-подсети>"
+   EOF
+   systemctl daemon-reload
+   systemctl restart docker
+   ```
+
+   `systemctl restart docker` перезапускает **все** контейнеры на сервере — делайте это в окно обслуживания. Проверка: `docker info | grep -i proxy`.
+
+   Альтернатива без перезапуска демона — один раз скачать образ на машине с доступом и перенести: `docker save node:20-alpine | gzip > node20.tar.gz`, на сервере `docker load < node20.tar.gz`.
