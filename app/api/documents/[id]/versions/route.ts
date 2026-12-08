@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireHrOrAdmin, handleApiError, ApiError } from "@/lib/rbac";
 import { validateDocumentFile, saveDocumentFile } from "@/lib/storage/local";
 import { logAudit } from "@/lib/audit";
+import { parseDateOnly } from "@/lib/format";
 
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -14,6 +15,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const formData = await request.formData();
     const title = String(formData.get("title") ?? "").trim();
     const summary = String(formData.get("summary") ?? "").trim() || null;
+    const effectiveFrom = parseDateOnly(String(formData.get("effectiveFrom") ?? ""));
     const file = formData.get("file");
 
     if (!title) throw new ApiError(400, "Укажите название редакции");
@@ -36,6 +38,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         filePath: saved.filePath,
         fileSize: saved.fileSize,
         mimeType: saved.mimeType,
+        effectiveFrom,
         authorId: session.user.id,
       },
     });

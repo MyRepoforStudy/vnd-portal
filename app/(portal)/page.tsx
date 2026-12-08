@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { visibilityWhere } from "@/lib/documents";
+import { isHrPlus, listVersionsArg, reviewDueWhere, visibilityWhere } from "@/lib/documents";
 import { getTopCategories } from "@/lib/categories";
 import { DocumentCard } from "@/components/documents/document-card";
 import { CategoryTile } from "@/components/documents/category-tile";
@@ -9,17 +9,28 @@ import { CategoryTile } from "@/components/documents/category-tile";
 export default async function HomePage() {
   const session = await getServerSession(authOptions);
   const { id: userId, role } = session!.user;
+  const hr = isHrPlus(role);
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { department: true } });
 
   const where = visibilityWhere(userId, role, user.department);
+  const include = { category: true, versions: listVersionsArg(role) };
 
-  const [recentDocs, categories, favoriteCount] = await Promise.all([
+  const [recentDocs, reviewDocs, categories, favoriteCount] = await Promise.all([
     prisma.document.findMany({
       where: { ...where, archivedAt: null },
-      include: { category: true, versions: { orderBy: { versionNumber: "desc" }, take: 1 } },
+      include,
       orderBy: { updatedAt: "desc" },
       take: 8,
     }),
+    // Review deadlines are an HR/compliance concern - not shown to readers.
+    hr
+      ? prisma.document.findMany({
+          where: { ...reviewDueWhere(), archivedAt: null },
+          include,
+          orderBy: { reviewDueAt: "asc" },
+          take: 6,
+        })
+      : Promise.resolve([]),
     getTopCategories(),
     prisma.favorite.count({ where: { userId } }),
   ]);
@@ -48,9 +59,28 @@ export default async function HomePage() {
         </section>
       )}
 
+      {reviewDocs.length > 0 && (
+        <section>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">Требуют пересмотра</h2>
+            <a href="/documents?review=due" className="text-sm text-brand-600 hover:underline">
+              Все →
+            </a>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {reviewDocs.map((doc) => (
+              <DocumentCard key={doc.id} doc={doc} forHr={hr} />
+            ))}
+          </div>
+        </section>
+      )}
+
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">Недавно опубликованные</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">
+            {/* HR/Admin also see drafts here, so it's not just "published" for them. */}
+            {hr ? "Недавно обновлённые" : "Недавно опубликованные"}
+          </h2>
           <a href="/documents" className="text-sm text-brand-600 hover:underline">
             Все документы →
           </a>
@@ -62,13 +92,7 @@ export default async function HomePage() {
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {recentDocs.map((doc) => (
-              <DocumentCard
-                key={doc.id}
-                doc={{
-                  ...doc,
-                  currentStatus: doc.versions[0]?.status ?? null,
-                }}
-              />
+              <DocumentCard key={doc.id} doc={doc} forHr={hr} />
             ))}
           </div>
         )}

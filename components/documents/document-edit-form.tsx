@@ -4,6 +4,9 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast-provider";
 
+const inputClass =
+  "w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
+
 export function DocumentEditForm({
   documentId,
   categories,
@@ -11,7 +14,16 @@ export function DocumentEditForm({
 }: {
   documentId: string;
   categories: { id: string; name: string }[];
-  initial: { documentNumber: string | null; categoryId: string; isRestricted: boolean };
+  initial: {
+    documentNumber: string | null;
+    categoryId: string;
+    isRestricted: boolean;
+    /** "YYYY-MM-DD" or "" */
+    reviewDueAt: string;
+    /** "YYYY-MM-DD" or "" - of the current edition (see currentVersionNumber) */
+    effectiveFrom: string;
+    currentVersionNumber: number | null;
+  };
 }) {
   const router = useRouter();
   const showToast = useToast();
@@ -31,6 +43,8 @@ export function DocumentEditForm({
         documentNumber: form.get("documentNumber") || null,
         categoryId: form.get("categoryId"),
         isRestricted: form.get("isRestricted") === "true",
+        reviewDueAt: form.get("reviewDueAt") ?? "",
+        ...(initial.currentVersionNumber !== null ? { effectiveFrom: form.get("effectiveFrom") ?? "" } : {}),
       }),
     });
 
@@ -40,8 +54,8 @@ export function DocumentEditForm({
       setError(body.error ?? "Не удалось сохранить изменения");
       return;
     }
+    // Stays on the page: the access settings below depend on "restricted".
     showToast("Изменения сохранены", "success");
-    router.push(`/documents/${documentId}`);
     router.refresh();
   }
 
@@ -57,26 +71,49 @@ export function DocumentEditForm({
             name="documentNumber"
             type="text"
             defaultValue={initial.documentNumber ?? ""}
-            className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+            className={inputClass}
           />
         </div>
         <div>
           <label htmlFor="categoryId" className="mb-1 block text-sm font-medium text-gray-700">
             Категория
           </label>
-          <select
-            id="categoryId"
-            name="categoryId"
-            defaultValue={initial.categoryId}
-            required
-            className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-          >
+          <select id="categoryId" name="categoryId" defaultValue={initial.categoryId} required className={inputClass}>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
           </select>
+        </div>
+        {initial.currentVersionNumber !== null && (
+          <div>
+            <label htmlFor="effectiveFrom" className="mb-1 block text-sm font-medium text-gray-700">
+              Дата вступления в силу (редакция v{initial.currentVersionNumber})
+            </label>
+            <input
+              id="effectiveFrom"
+              name="effectiveFrom"
+              type="date"
+              defaultValue={initial.effectiveFrom}
+              className={inputClass}
+            />
+          </div>
+        )}
+        <div>
+          <label htmlFor="reviewDueAt" className="mb-1 block text-sm font-medium text-gray-700">
+            Срок пересмотра
+          </label>
+          <input
+            id="reviewDueAt"
+            name="reviewDueAt"
+            type="date"
+            defaultValue={initial.reviewDueAt}
+            className={inputClass}
+          />
+          <p className="mt-1 text-xs text-gray-500">
+            Если документ пересмотрен без изменений — просто перенесите дату.
+          </p>
         </div>
       </div>
       <label className="flex items-center gap-2 text-sm text-gray-700">
@@ -87,7 +124,7 @@ export function DocumentEditForm({
           defaultChecked={initial.isRestricted}
           className="rounded border-gray-300"
         />
-        Ограниченный доступ (только по явному разрешению)
+        Ограниченный доступ (только отделам и сотрудникам из списка ниже)
       </label>
 
       {error && <p className="text-sm text-red-600">{error}</p>}

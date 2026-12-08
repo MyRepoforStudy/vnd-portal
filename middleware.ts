@@ -1,6 +1,7 @@
 import { getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isSessionExpired } from "@/lib/session-policy";
 
 const PUBLIC_API_PATHS = ["/api/auth", "/api/health"];
 
@@ -19,6 +20,13 @@ const PUBLIC_API_PATHS = ["/api/auth", "/api/health"];
  * already-promoted role and bounced back to "/", forever. Role authority
  * lives *only* in the DB-fresh checks now; this file only ever answers
  * "is there a valid session at all".
+ *
+ * "Valid" includes the absolute lifetime cap (lib/session-policy.ts). That
+ * check is safe here, unlike role: loginAt is fixed when the token is
+ * issued, so middleware and lib/auth.ts always agree on it. It must live
+ * here too - otherwise a cookie that's still unexpired but past the cap gets
+ * through middleware while getServerSession() returns null, and pages
+ * (which render in parallel with the layout's redirect) crash on it.
  */
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -29,7 +37,7 @@ export async function middleware(request: NextRequest) {
 
   const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
 
-  if (!token) {
+  if (!token || isSessionExpired(token.loginAt)) {
     if (pathname.startsWith("/api")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }

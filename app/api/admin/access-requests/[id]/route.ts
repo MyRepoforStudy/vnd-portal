@@ -36,8 +36,14 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
             data: { role: accessRequest.requestedRole ?? "VIEWER" },
           });
         } else if (accessRequest.type === "DOCUMENT_ACCESS" && accessRequest.documentId) {
-          await tx.documentAccess.create({
-            data: {
+          // upsert, not create: HR may already have granted this person
+          // access directly, and (documentId, userId) is unique.
+          await tx.documentAccess.upsert({
+            where: {
+              documentId_userId: { documentId: accessRequest.documentId, userId: accessRequest.requesterId },
+            },
+            update: {},
+            create: {
               documentId: accessRequest.documentId,
               granteeType: "USER",
               userId: accessRequest.requesterId,

@@ -1,19 +1,29 @@
 import Link from "next/link";
 import { FileText, Lock } from "lucide-react";
 import type { DocumentStatus } from "@prisma/client";
-import { StatusBadge } from "@/components/documents/badges";
+import { EffectiveBadge, ReviewBadge, StatusBadge } from "@/components/documents/badges";
+import { reviewState } from "@/lib/documents";
+import { formatTimestampDate } from "@/lib/format";
 
+/**
+ * Structurally matches a Document queried with
+ * `include: { category: true, versions: listVersionsArg(role) }` - the
+ * single included version is the newest one for HR/Admin and the published
+ * one for everyone else.
+ */
 export interface DocumentCardData {
   id: string;
   title: string;
   documentNumber: string | null;
   isRestricted: boolean;
-  category: { name: string };
-  currentStatus: DocumentStatus | null;
+  reviewDueAt: Date | null;
   updatedAt: Date;
+  category: { name: string };
+  versions: { status: DocumentStatus; effectiveFrom: Date | null }[];
 }
 
-export function DocumentCard({ doc }: { doc: DocumentCardData }) {
+export function DocumentCard({ doc, forHr }: { doc: DocumentCardData; forHr: boolean }) {
+  const version = doc.versions[0];
   return (
     <Link
       href={`/documents/${doc.id}`}
@@ -31,13 +41,12 @@ export function DocumentCard({ doc }: { doc: DocumentCardData }) {
           {doc.documentNumber ? `№ ${doc.documentNumber} · ` : ""}
           {doc.category.name}
         </p>
-        <div className="mt-2 flex items-center gap-2">
-          {doc.currentStatus && <StatusBadge status={doc.currentStatus} />}
-          <span className="text-xs text-gray-400">
-            {new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" }).format(
-              doc.updatedAt
-            )}
-          </span>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {/* Everything a VIEWER can see is published, so status is HR/Admin-only noise-reduction. */}
+          {forHr && version && <StatusBadge status={version.status} />}
+          <EffectiveBadge effectiveFrom={version?.effectiveFrom ?? null} />
+          {forHr && <ReviewBadge state={reviewState(doc.reviewDueAt)} dueAt={doc.reviewDueAt} />}
+          <span className="text-xs text-gray-400">Обновлён {formatTimestampDate(doc.updatedAt)}</span>
         </div>
       </div>
     </Link>

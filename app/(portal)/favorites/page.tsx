@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { visibilityWhere } from "@/lib/documents";
+import { isHrPlus, listVersionsArg, visibilityWhere } from "@/lib/documents";
 import { DocumentCard } from "@/components/documents/document-card";
 
 export default async function FavoritesPage() {
@@ -16,7 +16,7 @@ export default async function FavoritesPage() {
     },
     include: {
       document: {
-        include: { category: true, versions: { orderBy: { versionNumber: "desc" }, take: 1 } },
+        include: { category: true, versions: listVersionsArg(role) },
       },
     },
     orderBy: { createdAt: "desc" },
@@ -32,10 +32,7 @@ export default async function FavoritesPage() {
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {favorites.map((f) => (
-            <DocumentCard
-              key={f.id}
-              doc={{ ...f.document, currentStatus: f.document.versions[0]?.status ?? null }}
-            />
+            <DocumentCard key={f.id} doc={f.document} forHr={isHrPlus(role)} />
           ))}
         </div>
       )}

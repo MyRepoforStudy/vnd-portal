@@ -68,6 +68,17 @@ export function VersionCreateForm({ documentId, defaultTitle }: { documentId: st
           className="w-full text-sm text-gray-600"
         />
       </div>
+      <div className="sm:max-w-xs">
+        <label htmlFor="effectiveFrom" className="mb-1 block text-sm font-medium text-gray-700">
+          Дата вступления в силу новой редакции
+        </label>
+        <input
+          id="effectiveFrom"
+          name="effectiveFrom"
+          type="date"
+          className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+        />
+      </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 

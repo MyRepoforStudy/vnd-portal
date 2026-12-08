@@ -98,9 +98,33 @@ export function DocumentCreateForm({ categories }: { categories: { id: string; n
           className="w-full text-sm text-gray-600"
         />
       </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="effectiveFrom" className="mb-1 block text-sm font-medium text-gray-700">
+            Дата вступления в силу
+          </label>
+          <input
+            id="effectiveFrom"
+            name="effectiveFrom"
+            type="date"
+            className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          />
+        </div>
+        <div>
+          <label htmlFor="reviewDueAt" className="mb-1 block text-sm font-medium text-gray-700">
+            Срок пересмотра
+          </label>
+          <input
+            id="reviewDueAt"
+            name="reviewDueAt"
+            type="date"
+            className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          />
+        </div>
+      </div>
       <label className="flex items-center gap-2 text-sm text-gray-700">
         <input type="checkbox" name="isRestricted" value="true" className="rounded border-gray-300" />
-        Ограниченный доступ (только по явному разрешению)
+        Ограниченный доступ (отделы и сотрудники с доступом настраиваются после создания)
       </label>
 
       {error && <p className="text-sm text-red-600">{error}</p>}

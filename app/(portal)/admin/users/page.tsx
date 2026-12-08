@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { RoleSelect } from "@/components/admin/role-select";
+import { formatDateTime } from "@/lib/format";
 
 export default async function AdminUsersPage() {
   const session = await getServerSession(authOptions);
@@ -34,11 +35,7 @@ export default async function AdminUsersPage() {
                 <td className="px-4 py-3 text-gray-600">{u.ldapUid}</td>
                 <td className="px-4 py-3 text-gray-600">{u.department ?? "—"}</td>
                 <td className="px-4 py-3 text-gray-500">
-                  {u.lastLoginAt
-                    ? new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" }).format(
-                        u.lastLoginAt
-                      )
-                    : "—"}
+                  {u.lastLoginAt ? formatDateTime(u.lastLoginAt) : "—"}
                 </td>
                 <td className="px-4 py-3">
                   <RoleSelect userId={u.id} role={u.role} disabled={u.id === session!.user.id} />

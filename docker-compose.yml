@@ -87,6 +87,7 @@ services:
       LDAP_BASE_DN: "${LDAP_BASE_DN}"
       LDAP_SEARCH_FILTER: "${LDAP_SEARCH_FILTER}"
       AUTH_DEV_MODE: "${AUTH_DEV_MODE:-false}"
+      SESSION_MAX_HOURS: "${SESSION_MAX_HOURS:-8}"
     ports:
       - "3000:3000"
     volumes:

@@ -11,10 +11,11 @@ export interface DocumentSearchHit {
 
 /**
  * Full-text search over Document.searchText via Postgres's native
- * tsvector/GIN index (see prisma/migrations/*_search_index) - no
- * Elasticsearch needed at this scale. RBAC/ACL filtering happens in the
- * caller (VIEWER/HR/ADMIN callers get different visibility), this only
- * ranks matches.
+ * tsvector/GIN index (see prisma/migrations/*_search_and_constraints) - no
+ * Elasticsearch needed at this scale. Applies the same visibility rule as
+ * visibilityWhere() in lib/documents.ts (raw SQL can't reuse that Prisma
+ * fragment): HR/Admin see everything; others only published documents that
+ * are unrestricted or explicitly granted to them or their department.
  */
 export async function searchDocuments(
   query: string,
@@ -30,6 +31,13 @@ export async function searchDocuments(
     FROM "Document" d
     WHERE d."archivedAt" IS NULL
       AND to_tsvector('russian', d."searchText") @@ plainto_tsquery('russian', ${trimmed})
+      AND (
+        ${seesAll}
+        OR EXISTS (
+          SELECT 1 FROM "DocumentVersion" dv
+          WHERE dv."documentId" = d.id AND dv."status" = 'PUBLISHED'
+        )
+      )
       AND (
         ${seesAll}
         OR d."isRestricted" = false

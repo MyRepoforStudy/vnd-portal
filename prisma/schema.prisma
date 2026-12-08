@@ -58,7 +58,18 @@ enum AuditAction {
   ACCESS_REQUEST_CREATED
   ACCESS_REQUEST_APPROVED
   ACCESS_REQUEST_REJECTED
+  GRANT_DOCUMENT_ACCESS
+  REVOKE_DOCUMENT_ACCESS
+  EXPORT_AUDIT_LOG
 }
+
+// NOTE: two indexes exist only in raw SQL (migration *_search_and_constraints)
+// because Prisma's schema language can't express them - a partial unique
+// index on DocumentVersion(documentId) WHERE status = 'PUBLISHED', and a GIN
+// index on to_tsvector('russian', Document.searchText). They don't appear
+// below and Prisma leaves them alone (verified: `prisma migrate diff` against
+// a database that has them reports no changes), so they survive future
+// migrations - just don't delete that migration.
 
 // No password field at all: LDAP (mock in dev via AUTH_DEV_MODE, real via
 // ldapts) is the sole credential source, so there is nothing to hash locally.
@@ -108,6 +119,11 @@ model Document {
   categoryId     String
   category       Category  @relation(fields: [categoryId], references: [id])
   isRestricted   Boolean   @default(false)
+  // Deadline for the next mandatory review of the document as a whole
+  // (date-only, stored as UTC midnight). Document-level rather than
+  // per-version because "reviewed, no changes needed" is a real outcome that
+  // should extend the deadline without uploading a new edition.
+  reviewDueAt    DateTime?
   createdById    String
   createdBy      User      @relation("DocumentCreator", fields: [createdById], references: [id])
   archivedAt     DateTime?
@@ -121,6 +137,7 @@ model Document {
 
   @@index([categoryId])
   @@index([isRestricted])
+  @@index([reviewDueAt])
 }
 
 model DocumentVersion {
@@ -135,6 +152,9 @@ model DocumentVersion {
   filePath      String
   fileSize      Int
   mimeType      String
+  // Date this edition takes effect (date-only, stored as UTC midnight).
+  // Per-version so the history shows which edition was in force when.
+  effectiveFrom DateTime?
   authorId      String
   author        User           @relation("VersionAuthor", fields: [authorId], references: [id])
   publishedById String?
@@ -159,6 +179,11 @@ model DocumentAccess {
   department  String?
   createdAt   DateTime    @default(now())
 
+  // One grant per (document, user) and per (document, department). Postgres
+  // treats NULLs as distinct, so USER rows (department NULL) and DEPARTMENT
+  // rows (userId NULL) don't collide with each other.
+  @@unique([documentId, userId])
+  @@unique([documentId, department])
   @@index([documentId])
   @@index([userId])
 }

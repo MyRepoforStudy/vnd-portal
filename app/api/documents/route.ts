@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireViewerOrAbove, requireHrOrAdmin, handleApiError, ApiError } from "@/lib/rbac";
-import { visibilityWhere } from "@/lib/documents";
+import { listVersionsArg, visibilityWhere } from "@/lib/documents";
 import { validateDocumentFile, saveDocumentFile } from "@/lib/storage/local";
 import { logAudit } from "@/lib/audit";
+import { parseDateOnly } from "@/lib/format";
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
         archivedAt: null,
         ...(categoryId ? { categoryId } : {}),
       },
-      include: { category: true, versions: { orderBy: { versionNumber: "desc" }, take: 1 } },
+      include: { category: true, versions: listVersionsArg(session.user.role) },
       orderBy: { updatedAt: "desc" },
     });
     return NextResponse.json(docs);
@@ -39,6 +40,8 @@ export async function POST(request: NextRequest) {
     const categoryId = String(formData.get("categoryId") ?? "");
     const summary = String(formData.get("summary") ?? "").trim() || null;
     const isRestricted = formData.get("isRestricted") === "true";
+    const effectiveFrom = parseDateOnly(String(formData.get("effectiveFrom") ?? ""));
+    const reviewDueAt = parseDateOnly(String(formData.get("reviewDueAt") ?? ""));
     const file = formData.get("file");
 
     if (!title) throw new ApiError(400, "Укажите название документа");
@@ -53,6 +56,7 @@ export async function POST(request: NextRequest) {
         documentNumber,
         categoryId,
         isRestricted,
+        reviewDueAt,
         createdById: session.user.id,
         searchText: [title, summary, documentNumber].filter(Boolean).join(" "),
       },
@@ -69,6 +73,7 @@ export async function POST(request: NextRequest) {
         filePath: saved.filePath,
         fileSize: saved.fileSize,
         mimeType: saved.mimeType,
+        effectiveFrom,
         authorId: session.user.id,
       },
     });

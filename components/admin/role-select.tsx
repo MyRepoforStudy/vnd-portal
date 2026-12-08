@@ -4,9 +4,9 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { useToast } from "@/components/ui/toast-provider";
+import { ROLE_LABELS as LABELS } from "@/lib/roles";
 
 const ROLES: Role[] = ["NONE", "VIEWER", "HR", "ADMIN"];
-const LABELS: Record<Role, string> = { NONE: "Нет доступа", VIEWER: "Просмотр", HR: "HR", ADMIN: "Администратор" };
 
 export function RoleSelect({ userId, role, disabled }: { userId: string; role: Role; disabled?: boolean }) {
   const [isPending, startTransition] = useTransition();

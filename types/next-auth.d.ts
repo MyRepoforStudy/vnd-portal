@@ -25,5 +25,7 @@ declare module "next-auth/jwt" {
     id: string;
     ldapUid: string;
     role: Role;
+    /** Epoch ms of the sign-in that issued this session - see the absolute lifetime check in lib/auth.ts. */
+    loginAt?: number;
   }
 }
